@@ -85,6 +85,11 @@ void UCtcPerformanceMonitoringSubsystem::Initialize(FSubsystemCollectionBase& Co
 
 bool UCtcPerformanceMonitoringSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
+	if (CastToCloudSharedHelpers::HasDerivedClasses(GetClass()))
+	{
+		return false;
+	}
+
 	if (FParse::Param(FCommandLine::Get(), TEXT("MetricsAnyConfiguration")))
 	{
 		return true;

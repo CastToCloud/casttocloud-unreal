@@ -19,9 +19,9 @@ class CASTTOCLOUD_API UCtcPerformanceMonitoringSubsystem : public UGameInstanceS
 	GENERATED_BODY()
 
 public:
-	void RecordBadPerformance(TArray<FAnalyticsEventAttribute> Attributes = TArray<FAnalyticsEventAttribute>());
+	virtual void RecordBadPerformance(TArray<FAnalyticsEventAttribute> Attributes = TArray<FAnalyticsEventAttribute>());
 
-private:
+protected:
 	// ~Begin UGameInstanceSubsystem interface
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
@@ -34,13 +34,13 @@ private:
 	virtual UWorld* GetTickableGameObjectWorld() const override;
 	// ~FTickableGameObject interface
 
-	void StartTracing();
-	void TickLowFPSDetection();
-	void TickDebug();
+	virtual void StartTracing();
+	virtual void TickLowFPSDetection();
+	virtual void TickDebug();
 
-	void OnHitchDetected(EFrameHitchType Type, float Duration);
-	void OnLowFPSDetected(float Average, float Duration);
-	void OnApplicationActivationStateChanged(const bool bIsActive);
+	virtual void OnHitchDetected(EFrameHitchType Type, float Duration);
+	virtual void OnLowFPSDetected(float Average, float Duration);
+	virtual void OnApplicationActivationStateChanged(const bool bIsActive);
 
 	TOptional<FDateTime> LowFPSStartTime;
 	TArray<float> RecentFrames;

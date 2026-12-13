@@ -8,10 +8,10 @@
 #include <Tickable.h>
 
 #if PLATFORM_WINDOWS
-#include "CtcAnalyticsWindowsMessageHandler.h" //NOTE: Full include needed in header so TUniquePtr can access the destructor
+#include "CtcWindowsMessageHandler.h" //NOTE: Full include needed in header so TUniquePtr can access the destructor
 #endif
 
-#include "CtcAnalyticsLocalPlayerTrackerSubsystem.generated.h"
+#include "CtcLocalPlayerTrackerSubsystem.generated.h"
 
 struct FIntervalTracker
 {
@@ -42,7 +42,7 @@ struct FFpsTracker
 };
 
 UCLASS()
-class CASTTOCLOUDANALYTICS_API UCtcAnalyticsLocalPlayerTrackerSubsystem : public UEngineSubsystem, public FTickableGameObject
+class CASTTOCLOUD_API UCtcLocalPlayerTrackerSubsystem : public UEngineSubsystem, public FTickableGameObject
 {
 	GENERATED_BODY()
 
@@ -50,7 +50,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CastToCloud|Analytics")
 	void SetMovementTracking(bool bEnabled);
 
-private:
+protected:
 	// ~Begin UEngineSubsystem interface
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
@@ -85,64 +85,64 @@ private:
 	/**
 	 * Callback executed when the Play In Editor (PIE) session starts
 	 */
-	void OnPIEStarted(bool bIsSimulating);
+	virtual void OnPIEStarted(bool bIsSimulating);
 #endif
 
 #if WITH_EDITOR
 	/**
 	 * Callback executed when the Play In Editor (PIE) session ends
 	 */
-	void OnPIEEnded(bool bIsSimulating);
+	virtual void OnPIEEnded(bool bIsSimulating);
 #endif
 	/**
 	 * Callback executed when the engine has started
 	 */
-	void OnPostEngineInit();
+	virtual void OnPostEngineInit();
 	/**
 	 * Callback executed when the engine is about to exit
 	 */
-	void OnEnginePreExit();
+	virtual void OnEnginePreExit();
 	/**
 	 * Callback executed when the system encounters an error (e.g.: a crash)
 	 */
-	void OnSystemError();
+	virtual void OnSystemError();
 	/**
 	 * Callback executed when the operating system tries to terminate the application
 	 */
-	void OnApplicationWillTerminate();
+	virtual void OnApplicationWillTerminate();
 	/**
 	 * Callback executed when a world's BeginPlay is executed
 	 */
-	void OnWorldBeginPlay(UWorld* World);
+	virtual void OnWorldBeginPlay(UWorld* World);
 	/**
 	 * Callback executed when a world's EndPlay is executed
 	 */
-	void OnWorldEndPlay(UWorld* World);
+	virtual void OnWorldEndPlay(UWorld* World);
 	/**
 	 * Callback executed when a Windows user presses the Alt+F4 key combination.
 	 */
-	void OnWindowsAltF4Pressed();
+	virtual void OnWindowsAltF4Pressed();
 	/**
 	 * Callback executed when the GameInstance is started
 	 */
-	void OnStartGameInstance(UGameInstance* GameInstance);
+	virtual void OnStartGameInstance(UGameInstance* GameInstance);
 	/**
 	 * Callback executed when the local player is added
 	 */
-	void OnLocalPlayerAdded(ULocalPlayer* LocalPlayer);
+	virtual void OnLocalPlayerAdded(ULocalPlayer* LocalPlayer);
 	/**
 	 * Callback executed when the local player receives a PlayerController
 	 */
-	void OnLocalPlayerReceivedPlayerController(APlayerController* PlayerController);
+	virtual void OnLocalPlayerReceivedPlayerController(APlayerController* PlayerController);
 	/**
 	 * Callback executed when the local player's PlayerController pawn possession changes
 	 */
 	UFUNCTION()
-	void OnPossessedPawnChanged(APawn* OldPawn, APawn* NewPawn);
+	virtual void OnPossessedPawnChanged(APawn* OldPawn, APawn* NewPawn);
 	/**
 	 * Called every frame to update the automated player move tracking
 	 */
-	void TickMovementTracking(float DeltaTime);
+	virtual void TickMovementTracking(float DeltaTime);
 
 #if PLATFORM_WINDOWS
 	TUniquePtr<FCtcWindowsMessageHandler> WindowsMessageHandler;

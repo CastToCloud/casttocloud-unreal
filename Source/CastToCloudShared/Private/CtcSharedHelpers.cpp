@@ -6,6 +6,7 @@
 #include <Engine/LocalPlayer.h>
 #include <GameFramework/Pawn.h>
 #include <UObject/Package.h>
+#include <UObject/UObjectHash.h>
 
 #if WITH_EDITOR
 #include <Editor.h>
@@ -104,4 +105,11 @@ TOptional<FTransform> CastToCloudSharedHelpers::GetAutoTransformContextFromPlaye
 	}
 
 	return {};
+}
+
+bool CastToCloudSharedHelpers::HasDerivedClasses(UClass* Class)
+{
+	TArray<UClass*> ChildClasses;
+	GetDerivedClasses(Class, ChildClasses, false);
+	return ChildClasses.Num() > 0;
 }

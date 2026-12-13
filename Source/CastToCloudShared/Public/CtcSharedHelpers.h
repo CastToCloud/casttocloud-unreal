@@ -10,6 +10,7 @@
 #include <Templates/ValueOrError.h>
 
 class APlayerController;
+class UClass;
 class UWorld;
 
 namespace CastToCloudSharedHelpers
@@ -22,4 +23,6 @@ namespace CastToCloudSharedHelpers
 	CASTTOCLOUDSHARED_API FGetAutoTransformContextDelegate& GetAutoTransformContextDelegate();
 	CASTTOCLOUDSHARED_API TOptional<FTransform> GetAutoTransformContext();
 	CASTTOCLOUDSHARED_API TOptional<FTransform> GetAutoTransformContextFromPlayer();
+
+	CASTTOCLOUDSHARED_API bool HasDerivedClasses(UClass* Class);
 } // namespace CastToCloudSharedHelpers

@@ -1,6 +1,6 @@
 // Copyright Cast To Cloud 2024-2026. All Rights Reserved.
 
-#include "CtcAnalyticsLocalPlayerTrackerSubsystem.h"
+#include "CtcLocalPlayerTrackerSubsystem.h"
 
 #include <Engine/GameInstance.h>
 #include <Engine/LocalPlayer.h>
@@ -21,12 +21,12 @@
 
 extern ENGINE_API float GAverageFPS;
 
-void UCtcAnalyticsLocalPlayerTrackerSubsystem::SetMovementTracking(bool bEnabled)
+void UCtcLocalPlayerTrackerSubsystem::SetMovementTracking(bool bEnabled)
 {
 	TrackMovementEnabled = bEnabled;
 }
 
-void UCtcAnalyticsLocalPlayerTrackerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+void UCtcLocalPlayerTrackerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 
@@ -34,22 +34,27 @@ void UCtcAnalyticsLocalPlayerTrackerSubsystem::Initialize(FSubsystemCollectionBa
 
 	RegisterSessionDelegates();
 
-	FWorldDelegates::OnStartGameInstance.AddUObject(this, &UCtcAnalyticsLocalPlayerTrackerSubsystem::OnStartGameInstance);
+	FWorldDelegates::OnStartGameInstance.AddUObject(this, &UCtcLocalPlayerTrackerSubsystem::OnStartGameInstance);
 
 	// NOTE: There is no FWorldDelegates::BeginPlay so we register for world creation and then bind to the World's BeginPlay delegate.
 	FWorldDelegates::OnPostWorldInitialization.AddLambda(
 		[this](UWorld* World, FWorldInitializationValues WorldInitializationValues)
 		{
-			World->OnWorldBeginPlay.AddUObject(this, &UCtcAnalyticsLocalPlayerTrackerSubsystem::OnWorldBeginPlay, World);
+			World->OnWorldBeginPlay.AddUObject(this, &UCtcLocalPlayerTrackerSubsystem::OnWorldBeginPlay, World);
 		}
 	);
 
 	// NOTE: There is no FWorldDelegates::EndPlay, but OnWorldBeginTearDown is called during UWorld::EndPlay.
-	FWorldDelegates::OnWorldBeginTearDown.AddUObject(this, &UCtcAnalyticsLocalPlayerTrackerSubsystem::OnWorldEndPlay);
+	FWorldDelegates::OnWorldBeginTearDown.AddUObject(this, &UCtcLocalPlayerTrackerSubsystem::OnWorldEndPlay);
 }
 
-bool UCtcAnalyticsLocalPlayerTrackerSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+bool UCtcLocalPlayerTrackerSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
+	if (CastToCloudSharedHelpers::HasDerivedClasses(GetClass()))
+	{
+		return false;
+	}
+
 	if (IsRunningDedicatedServer())
 	{
 		return false;
@@ -58,7 +63,7 @@ bool UCtcAnalyticsLocalPlayerTrackerSubsystem::ShouldCreateSubsystem(UObject* Ou
 	return Super::ShouldCreateSubsystem(Outer);
 }
 
-void UCtcAnalyticsLocalPlayerTrackerSubsystem::Deinitialize()
+void UCtcLocalPlayerTrackerSubsystem::Deinitialize()
 {
 	Super::Deinitialize();
 
@@ -67,28 +72,28 @@ void UCtcAnalyticsLocalPlayerTrackerSubsystem::Deinitialize()
 	UnregisterSessionDelegates();
 }
 
-void UCtcAnalyticsLocalPlayerTrackerSubsystem::Tick(float DeltaTime)
+void UCtcLocalPlayerTrackerSubsystem::Tick(float DeltaTime)
 {
 	TickMovementTracking(DeltaTime);
 }
 
-ETickableTickType UCtcAnalyticsLocalPlayerTrackerSubsystem::GetTickableTickType() const
+ETickableTickType UCtcLocalPlayerTrackerSubsystem::GetTickableTickType() const
 {
 	const bool bIsCDO = HasAnyFlags(RF_ClassDefaultObject);
 	return !bIsCDO ? ETickableTickType::Always : ETickableTickType::Never;
 }
 
-TStatId UCtcAnalyticsLocalPlayerTrackerSubsystem::GetStatId() const
+TStatId UCtcLocalPlayerTrackerSubsystem::GetStatId() const
 {
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UCtcAnalyticsAutoTrackerSubsystem, STATGROUP_Tickables);
 }
 
-UWorld* UCtcAnalyticsLocalPlayerTrackerSubsystem::GetTickableGameObjectWorld() const
+UWorld* UCtcLocalPlayerTrackerSubsystem::GetTickableGameObjectWorld() const
 {
 	return CastToCloudSharedHelpers::GetCurrentWorld();
 }
 
-void UCtcAnalyticsLocalPlayerTrackerSubsystem::RegisterApplicationEvents()
+void UCtcLocalPlayerTrackerSubsystem::RegisterApplicationEvents()
 {
 	if (!FSlateApplication::IsInitialized())
 	{
@@ -101,7 +106,7 @@ void UCtcAnalyticsLocalPlayerTrackerSubsystem::RegisterApplicationEvents()
 
 #if PLATFORM_WINDOWS
 	WindowsMessageHandler = TUniquePtr<FCtcWindowsMessageHandler>(new FCtcWindowsMessageHandler);
-	WindowsMessageHandler->OnAltF4Pressed.AddUObject(this, &UCtcAnalyticsLocalPlayerTrackerSubsystem::OnWindowsAltF4Pressed);
+	WindowsMessageHandler->OnAltF4Pressed.AddUObject(this, &UCtcLocalPlayerTrackerSubsystem::OnWindowsAltF4Pressed);
 	const TSharedPtr<GenericApplication> PlatformApplication = FSlateApplication::Get().GetPlatformApplication();
 	if (TSharedPtr<FWindowsApplication> WindowsApplication = StaticCastSharedPtr<FWindowsApplication>(PlatformApplication))
 	{
@@ -110,7 +115,7 @@ void UCtcAnalyticsLocalPlayerTrackerSubsystem::RegisterApplicationEvents()
 #endif
 }
 
-void UCtcAnalyticsLocalPlayerTrackerSubsystem::UnregisterApplicationEvents()
+void UCtcLocalPlayerTrackerSubsystem::UnregisterApplicationEvents()
 {
 	if (!FSlateApplication::IsInitialized())
 	{
@@ -131,26 +136,26 @@ void UCtcAnalyticsLocalPlayerTrackerSubsystem::UnregisterApplicationEvents()
 #endif
 }
 
-void UCtcAnalyticsLocalPlayerTrackerSubsystem::RegisterSessionDelegates()
+void UCtcLocalPlayerTrackerSubsystem::RegisterSessionDelegates()
 {
 #if WITH_EDITOR
 	if (GIsEditor)
 	{
-		FEditorDelegates::StartPIE.AddUObject(this, &UCtcAnalyticsLocalPlayerTrackerSubsystem::OnPIEStarted);
-		FEditorDelegates::ShutdownPIE.AddUObject(this, &UCtcAnalyticsLocalPlayerTrackerSubsystem::OnPIEEnded);
+		FEditorDelegates::StartPIE.AddUObject(this, &UCtcLocalPlayerTrackerSubsystem::OnPIEStarted);
+		FEditorDelegates::ShutdownPIE.AddUObject(this, &UCtcLocalPlayerTrackerSubsystem::OnPIEEnded);
 
 		return;
 	}
 #endif
 
-	FCoreDelegates::OnPostEngineInit.AddUObject(this, &UCtcAnalyticsLocalPlayerTrackerSubsystem::OnPostEngineInit);
-	FCoreDelegates::OnEnginePreExit.AddUObject(this, &UCtcAnalyticsLocalPlayerTrackerSubsystem::OnEnginePreExit);
+	FCoreDelegates::OnPostEngineInit.AddUObject(this, &UCtcLocalPlayerTrackerSubsystem::OnPostEngineInit);
+	FCoreDelegates::OnEnginePreExit.AddUObject(this, &UCtcLocalPlayerTrackerSubsystem::OnEnginePreExit);
 
-	FCoreDelegates::OnHandleSystemError.AddUObject(this, &UCtcAnalyticsLocalPlayerTrackerSubsystem::OnSystemError);
-	FCoreDelegates::GetApplicationWillTerminateDelegate().AddUObject(this, &UCtcAnalyticsLocalPlayerTrackerSubsystem::OnApplicationWillTerminate);
+	FCoreDelegates::OnHandleSystemError.AddUObject(this, &UCtcLocalPlayerTrackerSubsystem::OnSystemError);
+	FCoreDelegates::GetApplicationWillTerminateDelegate().AddUObject(this, &UCtcLocalPlayerTrackerSubsystem::OnApplicationWillTerminate);
 }
 
-void UCtcAnalyticsLocalPlayerTrackerSubsystem::UnregisterSessionDelegates()
+void UCtcLocalPlayerTrackerSubsystem::UnregisterSessionDelegates()
 {
 #if WITH_EDITOR
 	if (GIsEditor)
@@ -170,7 +175,7 @@ void UCtcAnalyticsLocalPlayerTrackerSubsystem::UnregisterSessionDelegates()
 }
 
 #if WITH_EDITOR
-void UCtcAnalyticsLocalPlayerTrackerSubsystem::OnPIEStarted(bool bIsSimulating)
+void UCtcLocalPlayerTrackerSubsystem::OnPIEStarted(bool bIsSimulating)
 {
 	const UCtcSharedSettings* Settings = GetDefault<UCtcSharedSettings>();
 	if (!Settings->bAutoStartSession)
@@ -183,7 +188,7 @@ void UCtcAnalyticsLocalPlayerTrackerSubsystem::OnPIEStarted(bool bIsSimulating)
 #endif
 
 #if WITH_EDITOR
-void UCtcAnalyticsLocalPlayerTrackerSubsystem::OnPIEEnded(bool bIsSimulating)
+void UCtcLocalPlayerTrackerSubsystem::OnPIEEnded(bool bIsSimulating)
 {
 	const UCtcSharedSettings* Settings = GetDefault<UCtcSharedSettings>();
 	if (!Settings->bAutoStartSession)
@@ -195,7 +200,7 @@ void UCtcAnalyticsLocalPlayerTrackerSubsystem::OnPIEEnded(bool bIsSimulating)
 }
 #endif
 
-void UCtcAnalyticsLocalPlayerTrackerSubsystem::OnPostEngineInit()
+void UCtcLocalPlayerTrackerSubsystem::OnPostEngineInit()
 {
 	const UCtcSharedSettings* Settings = GetDefault<UCtcSharedSettings>();
 	if (!Settings->bAutoStartSession)
@@ -206,7 +211,7 @@ void UCtcAnalyticsLocalPlayerTrackerSubsystem::OnPostEngineInit()
 	UCtcAnalyticsBPFL::StartSession();
 }
 
-void UCtcAnalyticsLocalPlayerTrackerSubsystem::OnEnginePreExit()
+void UCtcLocalPlayerTrackerSubsystem::OnEnginePreExit()
 {
 	const UCtcSharedSettings* Settings = GetDefault<UCtcSharedSettings>();
 	if (!Settings->bAutoStartSession)
@@ -217,21 +222,21 @@ void UCtcAnalyticsLocalPlayerTrackerSubsystem::OnEnginePreExit()
 	UCtcAnalyticsBPFL::EndSession();
 }
 
-void UCtcAnalyticsLocalPlayerTrackerSubsystem::OnSystemError()
+void UCtcLocalPlayerTrackerSubsystem::OnSystemError()
 {
 	UE_LOG(LogCtcAnalytics, Verbose, TEXT("OnSystemError called. Sending cached events."));
 
 	UCtcAnalyticsBPFL::RecordPanicEvent(TEXT("SystemError"), TArray<FAnalyticsEventAttribute>());
 }
 
-void UCtcAnalyticsLocalPlayerTrackerSubsystem::OnApplicationWillTerminate()
+void UCtcLocalPlayerTrackerSubsystem::OnApplicationWillTerminate()
 {
 	UE_LOG(LogCtcAnalytics, Verbose, TEXT("OnApplicationWillTerminate called. Sending cached events."));
 
 	UCtcAnalyticsBPFL::RecordPanicEvent(TEXT("ApplicationWillTerminate"), TArray<FAnalyticsEventAttribute>());
 }
 
-void UCtcAnalyticsLocalPlayerTrackerSubsystem::OnWorldBeginPlay(UWorld* World)
+void UCtcLocalPlayerTrackerSubsystem::OnWorldBeginPlay(UWorld* World)
 {
 	const UCtcSharedSettings* Settings = GetDefault<UCtcSharedSettings>();
 	if (!Settings->bAutoWorldChangeTracking)
@@ -253,7 +258,7 @@ void UCtcAnalyticsLocalPlayerTrackerSubsystem::OnWorldBeginPlay(UWorld* World)
 	UCtcAnalyticsBPFL::RecordEvent(TEXT("WorldStart"), TArray<FAnalyticsEventAttribute>());
 }
 
-void UCtcAnalyticsLocalPlayerTrackerSubsystem::OnWorldEndPlay(UWorld* World)
+void UCtcLocalPlayerTrackerSubsystem::OnWorldEndPlay(UWorld* World)
 {
 	const UCtcSharedSettings* Settings = GetDefault<UCtcSharedSettings>();
 	if (!Settings->bAutoWorldChangeTracking)
@@ -275,7 +280,7 @@ void UCtcAnalyticsLocalPlayerTrackerSubsystem::OnWorldEndPlay(UWorld* World)
 	UCtcAnalyticsBPFL::RecordEvent(TEXT("WorldEnd"), TArray<FAnalyticsEventAttribute>());
 }
 
-void UCtcAnalyticsLocalPlayerTrackerSubsystem::OnWindowsAltF4Pressed()
+void UCtcLocalPlayerTrackerSubsystem::OnWindowsAltF4Pressed()
 {
 	TOptional<FTransform> PlayerTransform = {};
 
@@ -295,28 +300,28 @@ void UCtcAnalyticsLocalPlayerTrackerSubsystem::OnWindowsAltF4Pressed()
 	UCtcAnalyticsBPFL::RecordEventWithOptionalTransform(TEXT("ALT+F4 Pressed"), PlayerTransform, {});
 }
 
-void UCtcAnalyticsLocalPlayerTrackerSubsystem::OnStartGameInstance(UGameInstance* GameInstance)
+void UCtcLocalPlayerTrackerSubsystem::OnStartGameInstance(UGameInstance* GameInstance)
 {
-	GameInstance->OnLocalPlayerAddedEvent.AddUObject(this, &UCtcAnalyticsLocalPlayerTrackerSubsystem::OnLocalPlayerAdded);
+	GameInstance->OnLocalPlayerAddedEvent.AddUObject(this, &UCtcLocalPlayerTrackerSubsystem::OnLocalPlayerAdded);
 }
 
-void UCtcAnalyticsLocalPlayerTrackerSubsystem::OnLocalPlayerAdded(ULocalPlayer* LocalPlayer)
+void UCtcLocalPlayerTrackerSubsystem::OnLocalPlayerAdded(ULocalPlayer* LocalPlayer)
 {
 	if (LocalPlayer)
 	{
-		LocalPlayer->OnPlayerControllerChanged().AddUObject(this, &UCtcAnalyticsLocalPlayerTrackerSubsystem::OnLocalPlayerReceivedPlayerController);
+		LocalPlayer->OnPlayerControllerChanged().AddUObject(this, &UCtcLocalPlayerTrackerSubsystem::OnLocalPlayerReceivedPlayerController);
 	}
 }
 
-void UCtcAnalyticsLocalPlayerTrackerSubsystem::OnLocalPlayerReceivedPlayerController(APlayerController* PlayerController)
+void UCtcLocalPlayerTrackerSubsystem::OnLocalPlayerReceivedPlayerController(APlayerController* PlayerController)
 {
 	if (PlayerController)
 	{
-		PlayerController->OnPossessedPawnChanged.AddDynamic(this, &UCtcAnalyticsLocalPlayerTrackerSubsystem::OnPossessedPawnChanged);
+		PlayerController->OnPossessedPawnChanged.AddDynamic(this, &UCtcLocalPlayerTrackerSubsystem::OnPossessedPawnChanged);
 	}
 }
 
-void UCtcAnalyticsLocalPlayerTrackerSubsystem::OnPossessedPawnChanged(APawn* OldPawn, APawn* NewPawn)
+void UCtcLocalPlayerTrackerSubsystem::OnPossessedPawnChanged(APawn* OldPawn, APawn* NewPawn)
 {
 	const FString EventType = [OldPawn, NewPawn]()
 	{
@@ -342,7 +347,7 @@ void UCtcAnalyticsLocalPlayerTrackerSubsystem::OnPossessedPawnChanged(APawn* Old
 	UCtcAnalyticsBPFL::RecordEventWithOptionalTransform(EventType, RelevantTransform, {});
 }
 
-void UCtcAnalyticsLocalPlayerTrackerSubsystem::TickMovementTracking(float DeltaTime)
+void UCtcLocalPlayerTrackerSubsystem::TickMovementTracking(float DeltaTime)
 {
 	const UCtcSharedSettings* Settings = GetDefault<UCtcSharedSettings>();
 	const bool bShouldTrack = TrackMovementEnabled.IsSet() ? *TrackMovementEnabled : Settings->bAutoPlayerMoveTracking;
