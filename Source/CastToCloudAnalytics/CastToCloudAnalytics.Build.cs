@@ -10,7 +10,6 @@ public class CastToCloudAnalytics : ModuleRules
 			new string[]
 			{
 				"AnalyticsBlueprintLibrary",
-				"ApplicationCore",
 				"Core",
 				"CoreUObject",
 				"DeveloperSettings",
@@ -27,10 +26,5 @@ public class CastToCloudAnalytics : ModuleRules
 				"CastToCloudShared",
 			}
 		);
-
-		if (Target.bBuildEditor)
-		{
-			PublicDependencyModuleNames.Add("UnrealEd");
-		}
 	}
 }

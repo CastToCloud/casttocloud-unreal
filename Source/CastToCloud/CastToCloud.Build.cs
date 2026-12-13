@@ -9,6 +9,7 @@ public class CastToCloud : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"ApplicationCore",
 				"Core",
 				"CoreUObject",
 				"Engine",
@@ -19,5 +20,10 @@ public class CastToCloud : ModuleRules
 				"CastToCloudShared",
 			}
 		);
+
+		if (Target.bBuildEditor)
+		{
+			PublicDependencyModuleNames.Add("UnrealEd");
+		}
 	}
 }
