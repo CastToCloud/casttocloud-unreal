@@ -10,10 +10,10 @@ struct FCtcAnalyticsEditorHeatmapPoint
 	GENERATED_BODY()
 
 	UPROPERTY()
-	FVector Position;
+	FVector Position = FVector::ZeroVector;
 
 	UPROPERTY()
-	int Count;
+	int Count = 0;
 };
 
 USTRUCT()
