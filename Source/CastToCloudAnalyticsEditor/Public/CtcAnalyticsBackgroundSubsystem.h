@@ -29,10 +29,14 @@ private:
 	 */
 	void OnPostWorldInitialization(UWorld* World, const FWorldInitializationValues IVS);
 
-	void UploadDataToBackend(UWorld* World, const FBox Bounds, const TArray<uint8> ImageData, const FString& Name);
+	TMap<FString, FString> UploadBackgroundMetadata(UWorld* World, const FBox Bounds, const FString& Name);
+	bool UploadBackgroundImage(const FString& UploadUrl, const TArray<uint8> ImageData) const;
 	FBox GetWorldBounds(UWorld* World) const;
 	TArray<uint8> GetCaptureImageData(UWorld* World, const FBox Bounds) const;
 
 	UPROPERTY()
 	FString BackgroundName;
+
+	UPROPERTY(meta = (ClampMin = 1, ClampMax = 8, UIMin = 1, UIMax = 8))
+	int32 BackgroundGridSize = 4;
 };
