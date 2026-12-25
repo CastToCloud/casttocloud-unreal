@@ -3,10 +3,15 @@
 #include "CtcAnalyticsBackgroundSubsystem.h"
 
 #include <AutomationBlueprintFunctionLibrary.h>
+#include <Components/SceneCaptureComponent2D.h>
 #include <Dom/JsonObject.h>
-#include <EditorModeManager.h>
+#include <Editor.h>
+#include <Engine/Level.h>
+#include <Engine/LevelBounds.h>
+#include <Engine/SceneCapture2D.h>
+#include <Engine/TextureRenderTarget2D.h>
+#include <Engine/World.h>
 #include <Engine/WorldInitializationValues.h>
-#include <Framework/Application/SlateApplication.h>
 #include <Framework/MultiBox/MultiBoxBuilder.h>
 #include <Framework/Notifications/NotificationManager.h>
 #include <HttpModule.h>
@@ -15,75 +20,63 @@
 #include <ISinglePropertyView.h>
 #include <Interfaces/IHttpRequest.h>
 #include <Interfaces/IHttpResponse.h>
-#include <LevelEditorSubsystem.h>
 #include <Misc/Base64.h>
-#include <Misc/MessageDialog.h>
 #include <Modules/ModuleManager.h>
+#include <PropertyEditorModule.h>
 #include <Runtime/Launch/Resources/Version.h>
-#include <SEditorViewport.h>
-#include <SceneView.h>
 #include <Serialization/JsonSerializer.h>
 #include <Serialization/JsonWriter.h>
-#include <Slate/SceneViewport.h>
+#include <TextureResource.h>
 #include <Widgets/Notifications/SNotificationList.h>
+#include <WorldPartition/WorldPartition.h>
+#include <WorldPartition/WorldPartitionMiniMap.h>
+#include <WorldPartition/WorldPartitionMiniMapHelper.h>
 
 #include "CtcAnalyticsEditorModule.h"
 #include "CtcAnalyticsLog.h"
+#include "CtcSharedDefines.h"
 #include "CtcSharedHelpers.h"
 #include "CtcSharedSettings.h"
 
-static FAutoConsoleCommand UploadCurrentViewportAsBackground(
-	TEXT("CastToCloud.Analytics.UploadCurrentViewportAsBackground"),
+static FAutoConsoleCommand UploadBackground(
+	TEXT("CastToCloud.Analytics.UploadBackground"),
 	TEXT(""),
 	FConsoleCommandWithArgsDelegate::CreateLambda(
 		[](const TArray<FString>& Args)
 		{
 			if (Args.Num() == 0)
 			{
-				GEditor->GetEditorSubsystem<UCtcAnalyticsBackgroundSubsystem>()->UploadCurrentViewportAsBackground();
+				GEditor->GetEditorSubsystem<UCtcAnalyticsBackgroundSubsystem>()->UploadBackground();
 			}
 			else if (Args.Num() == 1)
 			{
-				GEditor->GetEditorSubsystem<UCtcAnalyticsBackgroundSubsystem>()->UploadCurrentViewportAsBackground(Args[0]);
+				GEditor->GetEditorSubsystem<UCtcAnalyticsBackgroundSubsystem>()->UploadBackground(Args[0]);
 			}
 			else
 			{
-				UE_LOG(LogCtcAnalytics, Error, TEXT("UploadCurrentViewportAsBackground - invalid number of arguments"));
+				UE_LOG(LogCtcAnalytics, Error, TEXT("UploadBackground - invalid number of arguments"));
 			}
 		}
 	)
 );
 
-void UCtcAnalyticsBackgroundSubsystem::UploadCurrentViewportAsBackground()
+void UCtcAnalyticsBackgroundSubsystem::UploadBackground()
 {
-	UploadCurrentViewportAsBackground(BackgroundName);
+	UploadBackground(BackgroundName);
 }
 
-void UCtcAnalyticsBackgroundSubsystem::UploadCurrentViewportAsBackground(const FString& InName)
+void UCtcAnalyticsBackgroundSubsystem::UploadBackground(const FString& InName)
 {
 	UWorld* World = CastToCloudSharedHelpers::GetCurrentWorld();
 
-	FEditorViewportClient* ViewportClient = StaticCast<FEditorViewportClient*>(GEditor->GetActiveViewport()->GetClient());
-	if (ViewportClient->IsActiveViewportType(LVT_Perspective))
+	const FBox Bounds = GetWorldBounds(World);
+	if (!Bounds.IsValid)
 	{
-		const FText WarningTitle = INVTEXT("Upload Background Error");
-		const FText WarningMessage = INVTEXT("Background screenshots need to be take in orthographic view. Switch now?");
-		const EAppReturnType::Type Choice = FMessageDialog::Open(EAppMsgCategory::Warning, EAppMsgType::OkCancel, WarningMessage, WarningTitle);
-
-		if (Choice == EAppReturnType::Ok)
-		{
-			ViewportClient->SetViewportType(LVT_OrthoXY);
-			ViewportClient->SetViewMode(VMI_Unlit);
-		}
-
+		UE_LOG(LogCtcAnalytics, Error, TEXT("UploadBackground - no bounds found for the current map"));
 		return;
 	}
 
-	const TSharedPtr<SEditorViewport> EditorViewportWidget = ViewportClient->GetEditorViewportWidget();
-	const TSharedPtr<SViewport> SceneViewportWidget = EditorViewportWidget->GetSceneViewport()->GetViewportWidget().Pin();
-
-	const FBox Bounds = GetViewportBounds(SceneViewportWidget);
-	const TArray<uint8> ImageData = GetScreenshotImageData(SceneViewportWidget);
+	const TArray<uint8> ImageData = GetCaptureImageData(World, Bounds);
 
 	UploadDataToBackend(World, Bounds, ImageData, InName);
 }
@@ -112,9 +105,9 @@ void UCtcAnalyticsBackgroundSubsystem::OnBuildGameplayEventsMenu(FMenuBuilder& M
 	// clang-format off
 	MenuBuilder.AddMenuEntry(
 		INVTEXT("Upload Background"),
-		INVTEXT("Uploads the current viewport as a background"),
+		INVTEXT("Uploads a top-down capture of the current map as a background"),
 		FSlateIcon(),
-		FUIAction(FExecuteAction::CreateUObject(this, &UCtcAnalyticsBackgroundSubsystem::UploadCurrentViewportAsBackground))
+		FUIAction(FExecuteAction::CreateUObject(this, &UCtcAnalyticsBackgroundSubsystem::UploadBackground))
 	);
 	// clang-format on
 }
@@ -193,58 +186,81 @@ void UCtcAnalyticsBackgroundSubsystem::UploadDataToBackend(UWorld* World, const 
 	Notification->SetCompletionState(bSuccess ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
 }
 
-FBox UCtcAnalyticsBackgroundSubsystem::GetViewportBounds(TSharedPtr<SViewport> InViewport) const
+FBox UCtcAnalyticsBackgroundSubsystem::GetWorldBounds(UWorld* World) const
 {
-	const FVector2D TopLeft = FVector2D::Zero();
-	const FVector2D BottomRight = InViewport->GetCachedGeometry().GetAbsoluteSize();
+	if (const UWorldPartition* WorldPartition = World->GetWorldPartition())
+	{
+		const AWorldPartitionMiniMap* MiniMap = FWorldPartitionMiniMapHelper::GetWorldPartitionMiniMap(World);
+		return MiniMap ? MiniMap->GetMiniMapWorldBounds() : WorldPartition->GetRuntimeWorldBounds();
+	}
+	else
+	{
+		FBox Bounds = FBox(ForceInit);
+		for (const ULevel* Level : World->GetLevels())
+		{
+			Bounds += ALevelBounds::CalculateLevelBounds(Level);
+		}
 
-	FEditorViewportClient* ViewportClient = StaticCast<FEditorViewportClient*>(GEditor->GetActiveViewport()->GetClient());
-	FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(ViewportClient->Viewport, ViewportClient->GetScene(), ViewportClient->EngineShowFlags));
-	FSceneView* SceneView = ViewportClient->CalcSceneView(&ViewFamily);
-
-	FVector StartPos, StartDir;
-	SceneView->DeprojectFVector2D(TopLeft, StartPos, StartDir);
-
-	FVector EndPos, EndDir;
-	SceneView->DeprojectFVector2D(BottomRight, EndPos, EndDir);
-
-	return FBox(TArray({StartPos, EndPos}));
+		return Bounds;
+	}
 }
 
-TArray<uint8> UCtcAnalyticsBackgroundSubsystem::GetScreenshotImageData(TSharedPtr<SViewport> InViewport) const
+TArray<uint8> UCtcAnalyticsBackgroundSubsystem::GetCaptureImageData(UWorld* World, const FBox Bounds) const
 {
-	ULevelEditorSubsystem* LevelEditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>();
-	const bool bInitialGameView = LevelEditorSubsystem->EditorGetGameView();
-	LevelEditorSubsystem->EditorSetGameView(true);
-	ON_SCOPE_EXIT
-	{
-		LevelEditorSubsystem->EditorSetGameView(bInitialGameView);
-	};
+#if UE_VERSION_NEWER_THAN_OR_EQUAL(5, 6, 0)
+	const FVector ImageUp = FVector::BackwardVector;
+	const FVector2D ImageWorldSize(Bounds.GetSize().Y, Bounds.GetSize().X);
+#else
+	const FVector ImageUp = FVector::LeftVector;
+	const FVector2D ImageWorldSize(Bounds.GetSize().X, Bounds.GetSize().Y);
+#endif
 
-	FEditorModeTools& EditorModeTools = GLevelEditorModeTools();
-	const bool bInitialViewportUI = EditorModeTools.IsViewportUIHidden();
-	EditorModeTools.SetHideViewportUI(true);
-	ON_SCOPE_EXIT
-	{
-		EditorModeTools.SetHideViewportUI(bInitialViewportUI);
-	};
+	const int32 MaxImageSize = 8192;
+	const double PixelsPerUnit = MaxImageSize / ImageWorldSize.GetMax();
+	const int32 SizeX = FMath::Max<int32>(1, FMath::RoundToInt(ImageWorldSize.X * PixelsPerUnit));
+	const int32 SizeY = FMath::Max<int32>(1, FMath::RoundToInt(ImageWorldSize.Y * PixelsPerUnit));
 
 	UAutomationBlueprintFunctionLibrary::FinishLoadingBeforeScreenshot();
 
-	for (FEditorViewportClient* Viewport : GEditor->GetAllViewportClients())
-	{
-		Viewport->bNeedsRedraw = true;
-		GEditor->UpdateSingleViewportClient(Viewport, true, false);
-	}
+	UTextureRenderTarget2D* RenderTarget = NewObject<UTextureRenderTarget2D>();
+	RenderTarget->TargetGamma = 2.2f;
+	RenderTarget->InitCustomFormat(SizeX, SizeY, PF_B8G8R8A8, false);
+	RenderTarget->UpdateResourceImmediate(true);
 
-	// TODO: It would be nice to give the user a selection tool so they can have a section of the viewport if they want.
+	FActorSpawnParameters SpawnInfo;
+	SpawnInfo.ObjectFlags |= RF_Transient;
+	SpawnInfo.bTemporaryEditorActor = true;
+	SpawnInfo.bHideFromSceneOutliner = true;
+	const FVector CaptureLocation(Bounds.GetCenter().X, Bounds.GetCenter().Y, Bounds.Max.Z);
+	const FRotator CaptureRotation = FRotationMatrix::MakeFromXZ(FVector::DownVector, ImageUp).Rotator();
+	ASceneCapture2D* CaptureActor = World->SpawnActor<ASceneCapture2D>(CaptureLocation, CaptureRotation, SpawnInfo);
+
+	USceneCaptureComponent2D* CaptureComponent = CaptureActor->GetCaptureComponent2D();
+	CaptureComponent->TextureTarget = RenderTarget;
+	CaptureComponent->ProjectionType = ECameraProjectionMode::Orthographic;
+	CaptureComponent->OrthoWidth = ImageWorldSize.X;
+	CaptureComponent->CaptureSource = SCS_BaseColor;
+	CaptureComponent->bCaptureEveryFrame = false;
+	CaptureComponent->bCaptureOnMovement = false;
+	CaptureComponent->ShowFlags.Lighting = false;
+	CaptureComponent->ShowFlags.Atmosphere = false;
+	CaptureComponent->ShowFlags.PostProcessing = false;
+	CaptureComponent->ShowFlags.AntiAliasing = false;
+	CaptureComponent->ShowFlags.Fog = false;
+	CaptureComponent->ShowFlags.VolumetricFog = false;
+	CaptureComponent->ShowFlags.DynamicShadows = false;
+	CaptureComponent->ShowFlags.SkyLighting = false;
+
+	CaptureComponent->CaptureScene();
+
 	TArray<FColor> ColorData;
-	FIntVector Size;
-	FSlateApplication::Get().TakeScreenshot(InViewport.ToSharedRef(), ColorData, Size);
+	RenderTarget->GameThread_GetRenderTargetResource()->ReadPixels(ColorData);
+
+	World->DestroyActor(CaptureActor);
 
 	IImageWrapperModule* ImageWrapperModule = FModuleManager::GetModulePtr<IImageWrapperModule>(FName("ImageWrapper"));
 	TSharedPtr<IImageWrapper> ImageWrapper = ImageWrapperModule->CreateImageWrapper(EImageFormat::JPEG);
-	ImageWrapper->SetRaw(ColorData.GetData(), ColorData.GetAllocatedSize(), Size.X, Size.Y, ERGBFormat::BGRA, 8);
+	ImageWrapper->SetRaw(ColorData.GetData(), ColorData.GetAllocatedSize(), SizeX, SizeY, ERGBFormat::BGRA, 8);
 
 	TArray64<uint8> RawImageData = ImageWrapper->GetCompressed();
 

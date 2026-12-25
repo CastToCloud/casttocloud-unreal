@@ -12,8 +12,8 @@ class UCtcAnalyticsBackgroundSubsystem : public UEditorSubsystem
 	GENERATED_BODY()
 
 public:
-	void UploadCurrentViewportAsBackground();
-	void UploadCurrentViewportAsBackground(const FString& InName);
+	void UploadBackground();
+	void UploadBackground(const FString& InName);
 
 private:
 	// ~Begin UEditorSubsystem interface
@@ -30,8 +30,8 @@ private:
 	void OnPostWorldInitialization(UWorld* World, const FWorldInitializationValues IVS);
 
 	void UploadDataToBackend(UWorld* World, const FBox Bounds, const TArray<uint8> ImageData, const FString& Name);
-	FBox GetViewportBounds(TSharedPtr<SViewport> InViewport) const;
-	TArray<uint8> GetScreenshotImageData(TSharedPtr<SViewport> InViewport) const;
+	FBox GetWorldBounds(UWorld* World) const;
+	TArray<uint8> GetCaptureImageData(UWorld* World, const FBox Bounds) const;
 
 	UPROPERTY()
 	FString BackgroundName;
